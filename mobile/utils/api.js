@@ -6,6 +6,24 @@ const TOKEN_KEY = "dogtracker_token";
 export const getToken = () => SecureStore.getItemAsync(TOKEN_KEY);
 export const logout = () => SecureStore.deleteItemAsync(TOKEN_KEY);
 
+// The signed-in email, read from the login token.
+export async function getUserEmail() {
+  try {
+    const part = (await getToken()).split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    return JSON.parse(atob(part.padEnd(Math.ceil(part.length / 4) * 4, "="))).sub ?? "";
+  } catch {
+    return "";
+  }
+}
+
+// First part of an email, used as the person's name.
+export function nameFromEmail(email) {
+  const name = email.split("@")[0].split(/[._+\d]/)[0];
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+export const getUserName = async () => nameFromEmail(await getUserEmail());
+
 async function request(path, { method = "GET", json, form } = {}) {
   const headers = {};
   const token = await getToken();

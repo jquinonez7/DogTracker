@@ -1,15 +1,20 @@
 import { useEffect, useState } from "react";
-import { View, Text, TextInput, TouchableOpacity, FlatList, Alert } from "react-native";
+import { View, Alert, StyleSheet } from "react-native";
 import { listDogs, getDog, createDog, updateDog, deleteDog } from "../utils/api";
-import styles from "../utils/styles";
+import HomeScreen from "./HomeScreen";
+import DogProfileScreen from "./DogProfileScreen";
+import DogFormScreen from "./DogFormScreen";
 import LogsScreen from "./LogsScreen";
+import AccountScreen from "./AccountScreen";
+import BottomBar from "../components/BottomBar";
 
+// Loads the user's dogs and decides which dog screen to show.
 export default function DogsScreen({ onLogout }) {
   const [dogs, setDogs] = useState([]);
-  const [name, setName] = useState("");
-  const [breed, setBreed] = useState("");
-  const [editingId, setEditingId] = useState(null);
-  const [selected, setSelected] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [view, setView] = useState({ name: "home" });
+
+  const dog = dogs.find((item) => item.id === view.dogId);
 
   async function run(action) {
     try {
@@ -23,85 +28,83 @@ export default function DogsScreen({ onLogout }) {
   const refresh = async () => setDogs(await listDogs());
 
   useEffect(() => {
-    run(refresh);
+    run(refresh).finally(() => setLoading(false));
   }, []);
 
-  function clearForm() {
-    setName("");
-    setBreed("");
-    setEditingId(null);
-  }
+  // The last dog opened stays selected, so the bottom bar knows whose care log to show.
+  const goHome = () => setView((current) => ({ name: "home", dogId: current.dogId }));
+  const addDog = () => setView((current) => ({ name: "form", dogId: current.dogId }));
+  const openDog = (item) => setView({ name: "profile", dogId: item.id });
+  const openLogs = (item) => setView({ name: "logs", dogId: item.id });
+  const openAccount = () => setView((current) => ({ name: "account", dogId: current.dogId }));
 
-  const save = () =>
+  const openEdit = () =>
     run(async () => {
-      if (!name.trim()) return Alert.alert("Name is required");
-      const dog = { name: name.trim(), breed: breed.trim() };
-      if (editingId) await updateDog(editingId, dog);
-      else await createDog(dog);
-      clearForm();
+      setView({ name: "form", dogId: dog.id, editing: await getDog(dog.id) });
+    });
+
+  const save = (values) =>
+    run(async () => {
+      const saved = view.editing
+        ? await updateDog(view.editing.id, values)
+        : await createDog(values);
+      await refresh();
+      openDog(saved);
+    });
+
+  const remove = () =>
+    run(async () => {
+      await deleteDog(dog.id);
+      goHome();
       await refresh();
     });
 
-  const edit = (id) =>
-    run(async () => {
-      const dog = await getDog(id);
-      setEditingId(dog.id);
-      setName(dog.name);
-      setBreed(dog.breed ?? "");
-    });
+  const selected = dog ?? dogs[0];
 
-  const remove = (id) =>
-    run(async () => {
-      await deleteDog(id);
-      if (id === editingId) clearForm();
-      await refresh();
-    });
+  function renderScreen() {
+    if (view.name === "account") {
+      return <AccountScreen dogs={dogs} onLogout={onLogout} />;
+    }
 
-  if (selected) {
-    return <LogsScreen dog={selected} onBack={() => setSelected(null)} onLogout={onLogout} />;
+    if (view.name === "form") {
+      return (
+        <DogFormScreen key={view.editing?.id ?? "new"} dog={view.editing} onSave={save}
+          onCancel={() => (view.editing ? openDog(view.editing) : goHome())} />
+      );
+    }
+
+    if (view.name === "logs" && dog) {
+      return (
+        <LogsScreen key={dog.id} dog={dog} dogs={dogs} onSelectDog={openLogs} onLogout={onLogout} />
+      );
+    }
+
+    if (view.name === "profile" && dog) {
+      return (
+        <DogProfileScreen key={dog.id} dog={dog} onBack={goHome} onEdit={openEdit} onDelete={remove}
+          onOpenLogs={() => openLogs(dog)} onLogout={onLogout} />
+      );
+    }
+
+    return (
+      <HomeScreen dogs={dogs} loading={loading} onOpenDog={openDog}
+        onOpenLogs={openLogs} onAddDog={addDog} onLogout={onLogout} />
+    );
   }
+
+  // Dog profiles and the add/edit form are opened from Home, so Home stays highlighted there.
+  const activeTab = view.name === "logs" || view.name === "account" ? view.name : "home";
 
   return (
-    <View style={styles.screen}>
-      <Text style={styles.title}>My Dogs</Text>
-      <TextInput style={styles.input} placeholder="Name" value={name} onChangeText={setName} />
-      <TextInput style={styles.input} placeholder="Breed" value={breed} onChangeText={setBreed} />
-      <TouchableOpacity style={styles.button} onPress={save}>
-        <Text style={styles.buttonText}>{editingId ? "Save Changes" : "Add Dog"}</Text>
-      </TouchableOpacity>
-
-      <FlatList
-        data={dogs}
-        keyExtractor={(dog) => String(dog.id)}
-        ListEmptyComponent={<Text>No dogs yet.</Text>}
-        renderItem={({ item }) => (
-          <View style={styles.row}>
-            <Text style={styles.rowText}>
-              {item.name}{item.breed ? ` (${item.breed})` : ""}
-            </Text>
-            <TouchableOpacity onPress={() => setSelected(item)}>
-              <Text style={styles.link}>Logs</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => edit(item.id)}>
-              <Text style={styles.link}>Edit</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() =>
-                Alert.alert("Delete dog?", item.name, [
-                  { text: "Cancel", style: "cancel" },
-                  { text: "Delete", style: "destructive", onPress: () => remove(item.id) },
-                ])
-              }
-            >
-              <Text style={styles.link}>Delete</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-      />
-
-      <TouchableOpacity onPress={onLogout}>
-        <Text style={styles.link}>Log Out</Text>
-      </TouchableOpacity>
+    <View style={styles.fill}>
+      {renderScreen()}
+      <BottomBar active={activeTab} onHome={goHome}
+        onLogs={() => (selected ? openLogs(selected) : addDog())}
+        onAccount={openAccount} />
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+});

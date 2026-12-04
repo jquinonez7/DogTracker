@@ -19,16 +19,19 @@ export default function App() {
   return (
     <View style={styles.container}>
       {loggedIn === null ? (
-        <ActivityIndicator />
+        <ActivityIndicator style={{ flex: 1 }} />
       ) : loggedIn ? (
         <DogsScreen onLogout={handleLogout} />
       ) : (
-        <AuthScreen onLogin={() => setLoggedIn(true)} />
+        <View style={styles.padded}>
+          <AuthScreen onLogin={() => setLoggedIn(true)} />
+        </View>
       )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#fff", paddingTop: 70, paddingHorizontal: 24, paddingBottom: 30 },
+  container: { flex: 1, backgroundColor: "#fff" },
+  padded: { flex: 1, paddingTop: 70, paddingHorizontal: 24, paddingBottom: 30 },
 });
