@@ -1,114 +1,130 @@
-from fastapi import FastAPI, status, HTTPException
-from .database import init_db, get_session
-from .models import Dog
-from .models import User
-from .auth import hash_password, verify_password, ALGORITHM, ACCESS_TOKEN_EXPIRE_MINUTES, SECRET_KEY, create_access_token 
-from .schemas import DogCreate
-from .schemas import UserCreate
-from .schemas import UserLogin
+from contextlib import asynccontextmanager
+
+from fastapi import Depends, FastAPI, HTTPException
+from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.exc import IntegrityError
-from datetime import datetime, timedelta
-from jose import JWTError, jwt
+from sqlmodel import Session, select
+
+from .auth import create_access_token, get_current_user, hash_password, verify_password
+from .database import get_session, init_db
+from .models import CareLog, Dog, User
+from .schemas import DogCreate, DogUpdate, LogCreate, UserCreate
 
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    yield
 
-app = FastAPI(title = "Dog Health Tracker")
 
-@app.get("/health") #run app.get
-def health(): #define health 
+app = FastAPI(title="Dog Health Tracker", lifespan=lifespan)
+
+
+def find_own_dog(session: Session, dog_id: int, user: User) -> Dog:
+    dog = session.get(Dog, dog_id)
+    if dog is None or dog.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Dog not found")
+    return dog
+
+
+@app.get("/health")
+def health():
     return {"ok": True}
 
-@app.get("/dogs") #run app.get
-def dogs(): #define dog
-    with get_session() as session: #open database and close as leave block
-        dogs_list = session.query(Dog).all() #assign the query result to dogs_list
-        return dogs_list #return list of dogs
 
-#decorator tells FastAPI, when GET request to /dogs/<some number> run the function below
-@app.get("/dogs/{dog_id}")
-#dog_id comes from the URL and is automatically converted to an int by FastAPI
-def get_dog(dog_id: int):
-    #opens a temporary connection (session) to the database.
+@app.post("/auth/register", status_code=201)
+def register(data: UserCreate):
     with get_session() as session:
-        # This looks in the Dog table and finds ONE row
-        # where the primary key (id) equals dog_id.
-        # If no dog exists with that id, this returns None.
-        dog = session.get(Dog, dog_id)
-        if dog is None:
-            raise HTTPException(status_code=404, detail="Dog not found")
-        # This sends the dog back to the client as JSON.
-        # FastAPI automatically converts the Dog object into JSON.
-        return dog
-
-
-
-@app.post("/dogs")
-def create_dog(dog_data: DogCreate): #endpoint expects data from the user, data should follow  DogCreate schema.
-    with get_session() as session: #open database session
-        dog = Dog( #assigns that new Dog object to a variable named dog
-           user_id=dog_data.user_id, #create new Dog user in memory
-           name=dog_data.name, #create new Dog name in memory
-           breed=dog_data.breed, #create new Dog breed in memory
-           sex=dog_data.sex, #create new Dog sex in memory
-           age=dog_data.age #create new Dog age in memory
-        )
-        session.add(dog) #adds new dog object
-        session.commit() #saves the object
-        session.refresh(dog) #gets ID from the database back into your dog object
-        return dog
-
-@app.delete("/dogs/{dog_id}") #delete dog function
-def delete_dog(dog_id: int):
-    with get_session() as session: #open database session
-         dog = session.get(Dog, dog_id)
-         if dog is None:
-            raise HTTPException(status_code=404, detail="Dog not found")
-         session.delete(dog)
-         session.commit()
-    return {"message": f"Dog {dog_id} successfully removed"}
-
-@app.post("/auth/register")
-def register(user_data: UserCreate):
-    with get_session() as session:
-        hashed_password = hash_password(user_data.password)
-
-        user = User(
-            email=user_data.email,
-            password_hash=hashed_password,
-        )
-
+        user = User(email=data.email, password_hash=hash_password(data.password))
         session.add(user)
-
         try:
             session.commit()
         except IntegrityError:
             session.rollback()
-            # Email already exists
-            raise HTTPException(
-                status_code=400,
-                detail="Email already registered",
-            )
-
+            raise HTTPException(status_code=400, detail="Email already registered")
         session.refresh(user)
         return {"id": user.id, "email": user.email}
 
+
 @app.post("/auth/login")
-def login(user_data: UserLogin):
-        with get_session() as session: #open database session
-            user = session.query(User).filter(User.email == user_data.email).first() #assign the query result to user
+def login(form: OAuth2PasswordRequestForm = Depends()):
+    with get_session() as session:
+        user = session.exec(select(User).where(User.email == form.username)).first()
+    if user is None or not verify_password(form.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+    return {"access_token": create_access_token({"sub": user.email}), "token_type": "bearer"}
 
-        if not user: #check if user
-            return {"error": "Invalid email or password"}
 
-        if not verify_password(user_data.password, user.password_hash): #check if valid login
-            return {"error": "Invalid email or password"}
-        
-        access_token = create_access_token(
-            data={"sub": user.email}
-            )
-        return {
-    "access_token": access_token,
-    "token_type": "bearer",
-    "id": user.id,
-    "email": user.email
-    }
+@app.get("/dogs")
+def list_dogs(user: User = Depends(get_current_user)):
+    with get_session() as session:
+        return session.exec(select(Dog).where(Dog.user_id == user.id)).all()
+
+
+@app.post("/dogs", status_code=201)
+def create_dog(data: DogCreate, user: User = Depends(get_current_user)):
+    with get_session() as session:
+        dog = Dog(**data.model_dump(), user_id=user.id)
+        session.add(dog)
+        session.commit()
+        session.refresh(dog)
+        return dog
+
+
+@app.get("/dogs/{dog_id}")
+def get_dog(dog_id: int, user: User = Depends(get_current_user)):
+    with get_session() as session:
+        return find_own_dog(session, dog_id, user)
+
+
+@app.patch("/dogs/{dog_id}")
+def update_dog(dog_id: int, data: DogUpdate, user: User = Depends(get_current_user)):
+    with get_session() as session:
+        dog = find_own_dog(session, dog_id, user)
+        dog.sqlmodel_update(data.model_dump(exclude_unset=True, exclude_none=True))
+        session.add(dog)
+        session.commit()
+        session.refresh(dog)
+        return dog
+
+
+@app.delete("/dogs/{dog_id}")
+def delete_dog(dog_id: int, user: User = Depends(get_current_user)):
+    with get_session() as session:
+        dog = find_own_dog(session, dog_id, user)
+        for log in session.exec(select(CareLog).where(CareLog.dog_id == dog_id)).all():
+            session.delete(log)
+        session.delete(dog)
+        session.commit()
+    return {"message": f"Dog {dog_id} removed"}
+
+
+@app.post("/dogs/{dog_id}/logs", status_code=201)
+def create_log(dog_id: int, data: LogCreate, user: User = Depends(get_current_user)):
+    with get_session() as session:
+        find_own_dog(session, dog_id, user)
+        log = CareLog(**data.model_dump(), dog_id=dog_id)
+        session.add(log)
+        session.commit()
+        session.refresh(log)
+        return log
+
+
+@app.get("/dogs/{dog_id}/logs")
+def list_logs(dog_id: int, user: User = Depends(get_current_user)):
+    with get_session() as session:
+        find_own_dog(session, dog_id, user)
+        query = select(CareLog).where(CareLog.dog_id == dog_id).order_by(CareLog.id.desc())
+        return session.exec(query).all()
+
+
+@app.delete("/dogs/{dog_id}/logs/{log_id}")
+def delete_log(dog_id: int, log_id: int, user: User = Depends(get_current_user)):
+    with get_session() as session:
+        find_own_dog(session, dog_id, user)
+        log = session.get(CareLog, log_id)
+        if log is None or log.dog_id != dog_id:
+            raise HTTPException(status_code=404, detail="Log not found")
+        session.delete(log)
+        session.commit()
+    return {"message": "Log removed"}

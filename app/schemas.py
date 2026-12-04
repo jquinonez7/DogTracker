@@ -1,24 +1,30 @@
-from pydantic import BaseModel
-from typing import Optional
+from datetime import date
+from typing import Literal, Optional
 
-class DogCreate(BaseModel):
-    user_id: int
-    name: str
-    breed: Optional[str] = None
-    sex: Optional[str] = None
-    age: Optional[str] = None
+from pydantic import BaseModel, Field
+
 
 class UserCreate(BaseModel):
     email: str
-    password: str
-
-class UserLogin(BaseModel):
-    email: str
-    password: str
+    password: str = Field(min_length=8)
 
 
-# Pydantic Model that will be used in the 
-# token endpoint for the response
-class Token(BaseModel):
-    access_token: str
-    token_type: str
+class DogCreate(BaseModel):
+    name: str
+    breed: Optional[str] = None
+    sex: Optional[str] = None
+    dob: Optional[date] = None
+    notes: Optional[str] = None
+
+
+class DogUpdate(BaseModel):
+    name: Optional[str] = None
+    breed: Optional[str] = None
+    sex: Optional[str] = None
+    dob: Optional[date] = None
+    notes: Optional[str] = None
+
+
+class LogCreate(BaseModel):
+    kind: Literal["food", "water", "walk", "potty", "sleep", "meds", "symptom"]
+    note: Optional[str] = None
