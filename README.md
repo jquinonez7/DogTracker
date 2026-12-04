@@ -1,46 +1,67 @@
-# DogTracker Backend
+# DogTracker
 
-**Status: Prototype.** This is an early-stage backend built to learn FastAPI, JWT auth, and SQLModel. It currently uses SQLite for simplicity. The plan is to eventually migrate to a managed backend (e.g. Supabase) for production use, along with building out the frontend and full health-logging features.
+A pet health tracking app: an Expo (React Native) mobile app backed by a FastAPI
+and SQLite API with JWT-authenticated accounts, owner-restricted dog profiles and
+care logs.
 
-DogTracker is a FastAPI backend for a dog health-tracking application. Right now the project includes authentication, database setup, and a basic API structure. The backend is fully functional on its own and serves as the foundation for the future frontend and full health-logging features.
+**Status:** Prototype.
 
-## Features (Current)
+## Project layout
 
-### Authentication
+| Folder     | Contents            |
+|------------|---------------------|
+| `backend/` | FastAPI + SQLite API |
+| `mobile/`  | Expo app            |
 
-* JWT-based login and authorization
-* Password hashing
-* `get_current_user` dependency for protected routes
+## Run the backend
 
-### Database
+```bash
+cd backend
+python3.13 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
 
-* SQLModel models
-* SQLite database (`dogtracker.db`)
-* Session handling via `database.py`
+Create `backend/.env` containing `SECRET_KEY=<long random string>`, then:
 
-### API Structure
+```bash
+uvicorn app.main:app --reload --host 0.0.0.0 --env-file .env
+```
 
-* Modular routers under `/app/routers`
-* `main.py` includes router registration and app creation
-* Pydantic schemas for input/output validation
+API docs are at http://localhost:8000/docs.
 
-## How Authentication Works
+## Run the mobile app
 
-1. User logs in with email/username + password.
-2. Password is verified using hash functions in `auth.py`.
-3. A JWT access token is generated with the user's identity in the payload (`sub`).
-4. Protected routes depend on `get_current_user`, which:
-   * extracts the token
-   * decodes it
-   * validates it
-   * loads the user from the database
-5. If invalid, a 401 is raised.
+Create `mobile/.env.local` containing `EXPO_PUBLIC_API_URL=<backend address>`, then:
 
-## Future Plans
+```bash
+cd mobile
+npm install
+npx expo start
+```
 
-* Migrate database from SQLite to a managed backend (e.g. Supabase)
-* Dog model + owner relationship
-* CRUD routes for meals, symptoms, meds, and notes
-* Frontend UI (React + Vite + Tailwind)
-* Deployment to production
-* Push notifications or alerts for health reminders
+## API
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| POST | `/auth/register` | Create an account |
+| POST | `/auth/login` | Get a token |
+| GET, POST | `/dogs` | List or add dogs |
+| GET, PATCH, DELETE | `/dogs/{dog_id}` | View, edit or remove a dog |
+| GET, POST | `/dogs/{dog_id}/logs` | List or add care logs |
+| DELETE | `/dogs/{dog_id}/logs/{log_id}` | Remove a care log |
+
+`GET /health` reports whether the server is up.
+
+## Deploy on Render
+
+- Root directory: `backend`
+- Build command: `pip install -r requirements.txt`
+- Start command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+- Environment variable: `SECRET_KEY`
+
+SQLite data is lost on redeploy unless `DATABASE_URL` points to persistent storage.
+
+## Future plans
+
+Daily check-ins, charts, reminders, condition tracking and vet reports.
