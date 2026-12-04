@@ -13,6 +13,51 @@ care logs.
 | `backend/` | FastAPI + SQLite API |
 | `mobile/`  | Expo app            |
 
+## App screens
+
+```
+Log In / Sign Up  ->  My Dogs  ->  Care Logs
+```
+
+### 1. Log In / Sign Up (`mobile/screens/AuthScreen.js`)
+
+The first screen shown when you are logged out.
+
+- Enter an email and a password of at least 8 characters.
+- Tap **Create an account** to switch to sign-up, or **I already have an account**
+  to switch back.
+- Signing up logs you in automatically.
+- A pop-up explains problems, such as a wrong password or an email that is
+  already registered.
+- Your login token is stored securely on the device, so you stay signed in when
+  you reopen the app.
+
+### 2. My Dogs (`mobile/screens/DogsScreen.js`)
+
+The home screen, listing only your own dogs.
+
+- Enter a name and an optional breed, then tap **Add Dog**.
+- Each dog in the list has three actions:
+  - **Logs** opens that dog's care history.
+  - **Edit** fills the form with the dog's details. Change them and tap
+    **Save Changes**.
+  - **Delete** asks you to confirm, then removes the dog and its logs.
+- **Log Out** at the bottom returns you to the login screen.
+
+### 3. Care Logs (`mobile/screens/LogsScreen.js`)
+
+The daily care history for one dog.
+
+- Optionally type a note, such as "half a cup of kibble".
+- Tap **+ food**, **+ water**, **+ walk**, **+ potty**, **+ sleep**, **+ meds** or
+  **+ symptom** to save an entry right away.
+- Entries are listed newest first, with their note, date and time.
+- **Delete** removes an entry immediately, without asking to confirm.
+- **Back** returns to My Dogs.
+
+If your session expires, the app returns you to the login screen the next time
+it contacts the server.
+
 ## Run the backend
 
 ```bash
